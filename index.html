@@ -197,7 +197,8 @@ body{font-family:var(--font-body);background:var(--bg);color:var(--text);font-si
 /* TEAM */
 .team-view{padding:20px 24px;display:none}
 .team-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:16px}
-.team-card{background:var(--surface);border:1px solid var(--border);border-radius:var(--rad-lg);overflow:hidden;box-shadow:var(--shadow)}
+.team-card{background:var(--surface);border:1px solid var(--border);border-radius:var(--rad-lg);overflow:hidden;box-shadow:var(--shadow);transition:transform .25s ease,opacity .25s ease,max-height .3s ease,margin .3s ease,padding .3s ease}
+.team-card.removing{transform:scale(.95);opacity:0;max-height:0!important;margin:0!important;padding:0!important;pointer-events:none}
 .team-card-head{padding:16px;display:flex;align-items:center;gap:12px;border-bottom:1px solid var(--border)}
 .team-card-body{padding:14px 16px}
 .team-field{display:flex;justify-content:space-between;align-items:center;padding:6px 0;border-bottom:1px solid var(--border);font-size:12.5px}
@@ -334,6 +335,7 @@ body{font-family:var(--font-body);background:var(--bg);color:var(--text);font-si
       <button class="week-btn" onclick="changeWeek(1)">›</button>
     </div>
     <button class="btn-primary" onclick="openNewTaskModal()"><span style="font-size:16px;line-height:1">+</span> Nueva tarea</button>
+    <button class="sound-btn" onclick="resetData()" title="Resetear todos los datos" style="font-size:13px">🗑</button>
   </div>
 </header>
 
@@ -671,12 +673,6 @@ setInterval(checkDeadlines, 60000);
 /* ══════════════════════════════════════════
    DATA
 ══════════════════════════════════════════ */
-let collaborators = [
-  {id:2,name:'Ana G.',  area:'Social Media',status:'available',initials:'AG',color:'#F59E0B'},
-  {id:3,name:'Luis R.', area:'Diseño',      status:'available',initials:'LR',color:'#10B981'},
-  {id:4,name:'Sofía T.',area:'Cuentas',     status:'available',initials:'ST',color:'#0EA5E9'},
-  {id:5,name:'Marco P.',area:'Social Media',status:'out',      initials:'MP',color:'#EC4899'},
-];
 const clients  = ['VWM','Gaya Laboratorios','Indassa','Almacenes Acero','Moda MX','TechFund'];
 const HOURS    = ['08:00','09:00','10:00','11:00','12:00','13:00','14:00','15:00','16:00','17:00','18:00','19:00'];
 const DAYS     = ['Lun','Mar','Mié','Jue','Vie'];
@@ -685,7 +681,16 @@ const MONTH_NAMES = ['Enero','Febrero','Marzo','Abril','Mayo','Junio','Julio','A
 
 function cwk(o){return weekKeyFromDates(getWeekDates(o));}
 
-let tasks = [
+/* ══════════════════════════════════════════
+   PERSISTENCIA — localStorage
+══════════════════════════════════════════ */
+const DEFAULT_COLLABS = [
+  {id:2,name:'Ana G.',  area:'Social Media',status:'available',initials:'AG',color:'#F59E0B'},
+  {id:3,name:'Luis R.', area:'Diseño',      status:'available',initials:'LR',color:'#10B981'},
+  {id:4,name:'Sofía T.',area:'Cuentas',     status:'available',initials:'ST',color:'#0EA5E9'},
+  {id:5,name:'Marco P.',area:'Social Media',status:'out',      initials:'MP',color:'#EC4899'},
+];
+const DEFAULT_TASKS = [
   {id:1, name:'Branding VWM',      client:'VWM',              responsable:2, day:0, horaInicio:'09:00',horaFin:'11:00', priority:'asap', notes:'Entrega urgente.', weekKey:cwk(0)},
   {id:2, name:'Retoque campaña',   client:'Gaya Laboratorios',responsable:2, day:1, horaInicio:'10:00',horaFin:'12:00', priority:'high', notes:'', weekKey:cwk(0)},
   {id:3, name:'Iconos app',        client:'Indassa',          responsable:3, day:1, horaInicio:'14:00',horaFin:'15:00', priority:'med',  notes:'', weekKey:cwk(0)},
@@ -707,7 +712,26 @@ let tasks = [
   {id:19,name:'Manual de marca',   client:'VWM',              responsable:3, day:1, horaInicio:'10:00',horaFin:'13:00', priority:'rec',  notes:'Premio si termina hoy.', weekKey:cwk(-3)},
 ];
 
-let nextId = 30;
+function loadData(){
+  try {
+    const raw = localStorage.getItem('qrtl_data');
+    if(raw){
+      const d = JSON.parse(raw);
+      return { collabs: d.collabs, tasks: d.tasks, nextId: d.nextId||30 };
+    }
+  } catch(e){}
+  return { collabs: DEFAULT_COLLABS, tasks: DEFAULT_TASKS, nextId: 30 };
+}
+function saveData(){
+  try {
+    localStorage.setItem('qrtl_data', JSON.stringify({ collabs: collaborators, tasks, nextId }));
+  } catch(e){}
+}
+
+const _loaded = loadData();
+let collaborators = _loaded.collabs;
+let tasks         = _loaded.tasks;
+let nextId        = _loaded.nextId;
 let currentWeekOffset = 0;
 let activeFilter = null;
 let editingTaskId = null;
@@ -879,7 +903,7 @@ function renderCalendar(){
           <select class="status-inline" style="flex:1" onchange="updateStatus(${c.id},this.value)">
             <option value="available" ${c.status==='available'?'selected':''}>🟢 Disponible</option>
             <option value="busy"      ${c.status==='busy'     ?'selected':''}>🟡 Ocupado</option>
-            <option value="out"       ${c.status==='out'      ?'selected':''}>⚫ Ausente</option>
+            <option value="out"       ${c.status==='out'      ?'selected':''}>⚫ Saturado</option>
           </select>
           <div class="sat-badge ${displayPct>=80?'warn':'ok'}" id="sat-${c.id}">${displayPct>=80?'⚠':'✓'}</div>
         </div>
@@ -946,7 +970,7 @@ function renderTeam(){
           <select class="status-select" onchange="updateStatus(${c.id},this.value)">
             <option value="available" ${c.status==='available'?'selected':''}>🟢 Disponible</option>
             <option value="busy"      ${c.status==='busy'?'selected':''}>🟡 Ocupado</option>
-            <option value="out"       ${c.status==='out'?'selected':''}>⚫ Ausente</option>
+            <option value="out"       ${c.status==='out'?'selected':''}>⚫ Saturado</option>
           </select>
         </div>
         <div class="team-field"><span class="team-field-label">Carga</span>
@@ -958,7 +982,7 @@ function renderTeam(){
       </div>
       <div class="team-actions">
         <button class="btn-sm" onclick="openNewTaskModal(${c.id})">+ Tarea</button>
-        <button class="btn-sm danger" onclick="deleteCollab(${c.id})">Eliminar</button>
+        <button class="btn-sm danger" onclick="removeCollab(${c.id},this)">Eliminar</button>
       </div>
     </div>`).join('')+`
     <div class="team-card" style="border:2px dashed var(--border);box-shadow:none;display:flex;align-items:center;justify-content:center;min-height:200px;cursor:pointer" onclick="openAddCollab()">
@@ -1078,7 +1102,7 @@ function openDetail(taskId){
 }
 function closeDetail(){document.getElementById('taskDetail').classList.remove('open');selectedDetailTaskId=null;}
 function editDetailTask(){if(!selectedDetailTaskId)return;const id=selectedDetailTaskId;closeDetail();openEditModal(id);}
-function deleteDetailTask(){if(!selectedDetailTaskId)return;tasks=tasks.filter(t=>t.id!==selectedDetailTaskId);closeDetail();renderAll();showToast('Tarea eliminada');}
+function deleteDetailTask(){if(!selectedDetailTaskId)return;tasks=tasks.filter(t=>t.id!==selectedDetailTaskId);closeDetail();saveData();renderAll();showToast('Tarea eliminada');}
 
 function toggleTaskDone(){
   if(!selectedDetailTaskId)return;
@@ -1098,6 +1122,7 @@ function toggleTaskDone(){
     btn.classList.remove('undone');
     showToast('Tarea marcada como pendiente');
   }
+  saveData();
   renderAll();
 }
 
@@ -1233,6 +1258,7 @@ function saveTask(){
     }
   }
   closeModal();
+  saveData();
   renderAll();
 }
 
@@ -1248,17 +1274,28 @@ function saveCollab(){
   const initials=name.split(' ').map(w=>w[0]).join('').slice(0,2).toUpperCase();
   const colors=['#7B61FF','#0EA5E9','#10B981','#F59E0B','#EC4899','#E8593C','#6366F1'];
   collaborators.push({id:nextId++,name,area,status:'available',initials,color:colors[collaborators.length%colors.length]});
-  closeAddCollab();renderAll();showToast(`${name} agregado ✓`);
+  closeAddCollab();saveData();renderAll();showToast(`${name} agregado ✓`);
+}
+function removeCollab(id, btn){
+  if(collaborators.length<=1){showToast('Debe haber al menos un colaborador');return;}
+  const card = btn.closest('.team-card');
+  if(card){
+    card.style.maxHeight = card.offsetHeight + 'px';
+    card.classList.add('removing');
+    setTimeout(()=>deleteCollab(id), 280);
+  } else {
+    deleteCollab(id);
+  }
 }
 function deleteCollab(id){
   if(collaborators.length<=1){showToast('Debe haber al menos un colaborador');return;}
   collaborators=collaborators.filter(c=>c.id!==id);
   tasks=tasks.filter(t=>t.responsable!==id);
-  renderAll();showToast('Colaborador eliminado');
+  saveData();renderAll();showToast('Colaborador eliminado');
 }
 function updateStatus(id,status){
   const c=collaborators.find(x=>x.id===id);
-  if(c){c.status=status;renderSidebar();renderCalendar();if(document.getElementById('viewTeam').style.display!=='none')renderTeam();}
+  if(c){c.status=status;saveData();renderSidebar();renderCalendar();if(document.getElementById('viewTeam').style.display!=='none')renderTeam();}
 }
 function updateLoad(id,val){
   val=parseInt(val);
@@ -1273,6 +1310,7 @@ function updateLoad(id,val){
   const d=document.getElementById('mdot-'+id); if(d)d.classList.add('show');
   const sb=document.getElementById('sat-'+id);
   if(sb){sb.className='sat-badge '+(val>=80?'warn':'ok');sb.textContent=val>=80?'⚠':'✓';}
+  saveData();
   renderSidebar();
 }
 
@@ -1315,6 +1353,11 @@ function showToast(msg){
    INIT
 ══════════════════════════════════════════ */
 function renderAll(){renderSidebar();renderStats();renderCalendar();}
+function resetData(){
+  if(!confirm('¿Borrar todos los datos y volver a los datos de ejemplo?')) return;
+  localStorage.removeItem('qrtl_data');
+  location.reload();
+}
 renderAll();
 // Run deadline check on load too
 setTimeout(checkDeadlines, 2000);
